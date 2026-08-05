@@ -20,6 +20,14 @@ Versão mínima alinhada ao runtime LTS, com suporte nativo a `fetch` e recursos
 
 Separação entre `app.ts` (configuração do Fastify e rotas) e `index.ts` (bootstrap e listen) para manter o ponto de entrada enxuto conforme novas rotas e serviços forem adicionados.
 
+### Webhook (`/check` e `/process`)
+
+Rotas organizadas como plugins Fastify em `src/routes/`, com tipos em `src/domain/types.ts`. O `/check` valida o handshake devolvendo o token recebido. O `/process` valida o payload, registra a mensagem no log e responde imediatamente — sem I/O externo, para manter o ACK dentro do SLA de 600 ms.
+
+### Validação por JSON Schema
+
+Contratos de request validados via schema nativo do Fastify antes de entrar no handler, rejeitando payloads inválidos com 400 sem executar lógica de negócio.
+
 ## Como rodar
 
 Requisito: Node.js 20 ou superior.
@@ -33,6 +41,18 @@ O servidor sobe em `http://localhost:4000`. Para validar:
 
 ```bash
 curl http://localhost:4000/health
+```
+
+Validar os endpoints do webhook:
+
+```bash
+curl -X POST http://localhost:4000/check \
+  -H "content-type: application/json" \
+  -d '{"token":"abc123"}'
+
+curl -X POST http://localhost:4000/process \
+  -H "content-type: application/json" \
+  -d '{"run_id":"run-1","seq":0,"sku":"sku-001"}'
 ```
 
 Build e execução em produção local:
