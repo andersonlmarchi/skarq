@@ -22,8 +22,13 @@ export const processRoutes: FastifyPluginAsync = async (fastify) => {
     },
     async (request) => {
       const { run_id, seq, sku } = request.body;
+      const { duplicate } = request.server.runManager.registerMessage(request.body);
 
-      request.log.info({ run_id, seq, sku }, "Mensagem de processamento recebida");
+      if (duplicate) {
+        request.log.debug({ run_id, seq }, "Mensagem duplicada ignorada");
+      } else {
+        request.log.info({ run_id, seq, sku }, "Mensagem registrada");
+      }
 
       return { ok: true as const };
     },

@@ -22,7 +22,11 @@ Separação entre `app.ts` (configuração do Fastify e rotas) e `index.ts` (boo
 
 ### Webhook (`/check` e `/process`)
 
-Rotas organizadas como plugins Fastify em `src/routes/`, com tipos em `src/domain/types.ts`. O `/check` valida o handshake devolvendo o token recebido. O `/process` valida o payload, registra a mensagem no log e responde imediatamente — sem I/O externo, para manter o ACK dentro do SLA de 600 ms.
+Rotas organizadas como plugins Fastify em `src/routes/`, com tipos em `src/domain/types.ts`. O `/check` valida o handshake devolvendo o token recebido. O `/process` valida o payload, registra a mensagem no estado do lote e responde imediatamente — sem I/O externo, para manter o ACK dentro do SLA de 600 ms.
+
+### Estado por `run_id` e deduplicação
+
+`RunManager` in-memory (`src/domain/run-manager.ts`) agrupa mensagens por `run_id`, indexadas por `seq`. A entrega é at-least-once: reenvios com o mesmo `run_id + seq` retornam 200 sem registrar novamente.
 
 ### Validação por JSON Schema
 

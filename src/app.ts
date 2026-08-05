@@ -1,4 +1,5 @@
 import Fastify from "fastify";
+import { RunManager } from "./domain/run-manager.js";
 import { checkRoutes } from "./routes/check.js";
 import { processRoutes } from "./routes/process.js";
 
@@ -6,6 +7,8 @@ export async function buildApp() {
   const app = Fastify({
     logger: true,
   });
+
+  app.decorate("runManager", new RunManager());
 
   app.get("/health", async () => {
     return { status: "ok" };
