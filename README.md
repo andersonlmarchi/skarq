@@ -6,7 +6,7 @@ Serviço de integração que recebe lotes de SKUs via webhook, enriquece os dado
 
 ### Fastify
 
-Escolhido como framework HTTP por ser minimalista (sem impor estrutura de módulos como NestJS), performático e adequado ao SLA de ACK de 600 ms exigido pelo contrato de integração. A API é próxima ao Express, com plugins e validação por schema quando necessário nas fases seguintes.
+Escolhido como framework HTTP por ser minimalista (sem impor estrutura de módulos como NestJS), performático e adequado ao SLA de ACK de 600 ms exigido pelo contrato de integração. A API é próxima ao Express, com plugins e validação por schema nos endpoints do webhook.
 
 ### TypeScript
 
@@ -22,11 +22,15 @@ Separação entre `app.ts` (configuração do Fastify e rotas) e `index.ts` (boo
 
 ### Webhook (`/check` e `/process`)
 
-Rotas organizadas como plugins Fastify em `src/routes/`, com tipos em `src/domain/types.ts`. O `/check` valida o handshake devolvendo o token recebido. O `/process` valida o payload, registra a mensagem no estado do lote e responde imediatamente — sem I/O externo, para manter o ACK dentro do SLA de 600 ms.
+Rotas organizadas como plugins Fastify em `src/routes/`, com tipos em `src/domain/types.ts`. O `/check` valida o handshake devolvendo o token recebido. O `/process` valida o payload, registra a mensagem no estado do lote, enfileira para processamento e responde imediatamente, sem I/O externo, para manter o ACK dentro do SLA de 600 ms.
 
 ### Estado por `run_id` e deduplicação
 
 `RunManager` in-memory (`src/domain/run-manager.ts`) agrupa mensagens por `run_id`, indexadas por `seq`. A entrega é at-least-once: reenvios com o mesmo `run_id + seq` retornam 200 sem registrar novamente.
+
+### Fila in-memory e worker
+
+Recebimento HTTP e processamento assíncrono ficam separados. Mensagens novas entram em `MessageQueue` (`src/worker/message-queue.ts`); `MessageProcessor` (`src/worker/processor.ts`) consome a fila fora do ciclo de request, permitindo enriquecimento posterior sem impactar o ACK.
 
 ### Validação por JSON Schema
 

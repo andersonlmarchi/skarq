@@ -27,7 +27,8 @@ export const processRoutes: FastifyPluginAsync = async (fastify) => {
       if (duplicate) {
         request.log.debug({ run_id, seq }, "Mensagem duplicada ignorada");
       } else {
-        request.log.info({ run_id, seq, sku }, "Mensagem registrada");
+        request.server.messageQueue.enqueue(request.body);
+        request.log.info({ run_id, seq, sku }, "Mensagem enfileirada");
       }
 
       return { ok: true as const };
