@@ -2,6 +2,7 @@ import type { FastifyBaseLogger } from "fastify";
 import type { RunManager } from "../domain/run-manager.js";
 import type { ProcessMessage } from "../domain/types.js";
 import type { EnrichClient } from "../platform/enrich-client.js";
+import type { CallbackOrchestrator } from "./callback-orchestrator.js";
 import type { MessageQueue } from "./message-queue.js";
 
 export class MessageProcessor {
@@ -10,6 +11,7 @@ export class MessageProcessor {
     private readonly log: FastifyBaseLogger,
     private readonly runManager: RunManager,
     private readonly enrichClient: EnrichClient,
+    private readonly callbackOrchestrator: CallbackOrchestrator,
   ) {}
 
   start(): void {
@@ -49,5 +51,7 @@ export class MessageProcessor {
       { run_id, seq, sku: enriched.sku, price: enriched.price, stock: enriched.stock },
       "SKU enriquecido",
     );
+
+    await this.callbackOrchestrator.trySend(run_id);
   }
 }

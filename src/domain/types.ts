@@ -28,3 +28,9 @@ export interface ProcessedItem {
   price: number;
   stock: number;
 }
+
+export interface CallbackPayload {
+  cid: string;
+  run_id: string;
+  result: ProcessedItem[];
+}

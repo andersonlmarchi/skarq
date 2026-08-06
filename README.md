@@ -36,6 +36,10 @@ Recebimento HTTP e processamento assíncrono ficam separados. Mensagens novas en
 
 `EnrichClient` (`src/platform/enrich-client.ts`) chama `GET /enrich/:sku` com headers `x-cid` e `x-token`. Um semáforo limita a 3 requisições simultâneas; respostas `429` respeitam `retry-after` e `500` usam backoff exponencial. Resultados ficam no `RunManager` por `run_id` e `seq`.
 
+### Callback automático
+
+Quando todas as mensagens de um `run_id` foram recebidas e enriquecidas, `CallbackOrchestrator` consolida os resultados ordenados por `seq` e envia `POST /callback` na plataforma. O lote fica completo quando `received` e `processed` atingem o total esperado do lote. O endpoint local `POST /runs/:run_id/expect-total` registra esse total para testes; na orquestração com burst, o valor virá da resposta do lote.
+
 ### Validação por JSON Schema
 
 Contratos de request validados via schema nativo do Fastify antes de entrar no handler, rejeitando payloads inválidos com 400 sem executar lógica de negócio.
@@ -147,6 +151,22 @@ curl -X POST http://127.0.0.1:4000/process \
 ```
 
 O worker usa `PLATFORM_CID` e `PLATFORM_TOKEN` do `.env` nos headers do enrich. No log, espere `Mensagem enfileirada` seguido de `SKU enriquecido`.
+
+### Testar callback via localhost
+
+Defina o total esperado do lote e envie as mensagens:
+
+```bash
+curl -X POST http://127.0.0.1:4000/runs/run-1/expect-total \
+  -H "content-type: application/json" \
+  -d '{"total":1}'
+
+curl -X POST http://127.0.0.1:4000/process \
+  -H "content-type: application/json" \
+  -d '{"run_id":"run-1","seq":0,"sku":"sku-001"}'
+```
+
+Quando todas as mensagens do lote forem enriquecidas, o log deve exibir `Callback enviado`.
 
 ### Validar endpoints do webhook
 
