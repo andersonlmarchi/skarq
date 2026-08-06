@@ -30,7 +30,11 @@ Rotas organizadas como plugins Fastify em `src/routes/`, com tipos em `src/domai
 
 ### Fila in-memory e worker
 
-Recebimento HTTP e processamento assíncrono ficam separados. Mensagens novas entram em `MessageQueue` (`src/worker/message-queue.ts`); `MessageProcessor` (`src/worker/processor.ts`) consome a fila fora do ciclo de request, permitindo enriquecimento posterior sem impactar o ACK.
+Recebimento HTTP e processamento assíncrono ficam separados. Mensagens novas entram em `MessageQueue` (`src/worker/message-queue.ts`); `MessageProcessor` (`src/worker/processor.ts`) consome a fila fora do ciclo de request e consulta o serviço de enrich.
+
+### Cliente de enrich
+
+`EnrichClient` (`src/platform/enrich-client.ts`) chama `GET /enrich/:sku` com headers `x-cid` e `x-token`. Um semáforo limita a 3 requisições simultâneas; respostas `429` respeitam `retry-after` e `500` usam backoff exponencial. Resultados ficam no `RunManager` por `run_id` e `seq`.
 
 ### Validação por JSON Schema
 
@@ -40,18 +44,111 @@ Contratos de request validados via schema nativo do Fastify antes de entrar no h
 
 Requisito: Node.js 20 ou superior.
 
+### 1. Instalar dependências e subir o servidor
+
 ```bash
 npm install
 npm run dev
 ```
 
-O servidor sobe em `http://localhost:4000`. Para validar:
+O servidor sobe em `http://localhost:4000`. Valide:
 
 ```bash
 curl http://localhost:4000/health
 ```
 
-Validar os endpoints do webhook:
+### 2. Instalar o ngrok
+
+No Ubuntu, via Snap:
+
+```bash
+sudo snap install ngrok
+```
+
+Alternativa via repositório oficial:
+
+```bash
+curl -sSL https://ngrok-agent.s3.amazonaws.com/ngrok.asc \
+  | sudo tee /etc/apt/trusted.gpg.d/ngrok.asc >/dev/null \
+  && echo "deb https://ngrok-agent.s3.amazonaws.com buster main" \
+  | sudo tee /etc/apt/sources.list.d/ngrok.list \
+  && sudo apt update \
+  && sudo apt install ngrok
+```
+
+### 3. Criar conta e autenticar no ngrok
+
+1. Crie uma conta em [https://ngrok.com](https://ngrok.com)
+2. No dashboard, copie o authtoken
+3. Autentique localmente:
+
+```bash
+ngrok config add-authtoken SEU_AUTHTOKEN
+```
+
+### 4. Expor o serviço publicamente
+
+Com o servidor rodando na porta 4000, em outro terminal:
+
+```bash
+ngrok http 4000
+```
+
+O ngrok exibirá uma URL HTTPS pública, por exemplo `https://xxxx.ngrok-free.dev`. Use essa URL **sem barra no final** como base do webhook.
+
+### 5. Registrar webhook e obter `cid` e `token`
+
+Com o servidor e o ngrok ativos, registre o webhook na plataforma:
+
+```bash
+curl -X POST https://pedmais-bot-interview-1014944555984.us-central1.run.app/register \
+  -H "content-type: application/json" \
+  -d '{
+    "name": "Seu Nome",
+    "webhook": "https://xxxx.ngrok-free.dev"
+  }'
+```
+
+Durante o registro, a plataforma chama `POST /check` no seu serviço. A resposta deve devolver o mesmo `token` recebido.
+
+Resposta esperada:
+
+```json
+{
+  "cid": "clx...",
+  "token": "a3f9..."
+}
+```
+
+Guarde `cid` e `token` para as chamadas à plataforma (enrich, burst e callback).
+
+### 6. Configurar variáveis de ambiente
+
+```bash
+cp .env.example .env
+```
+
+Preencha `PLATFORM_CID` e `PLATFORM_TOKEN` no `.env` com os valores do registro e reinicie o servidor:
+
+```bash
+npm run dev
+```
+
+O `.env` na raiz do projeto e carregado automaticamente na subida.
+
+### Testar enrich via localhost
+
+Com o `.env` preenchido e o servidor rodando:
+
+```bash
+curl -X POST http://127.0.0.1:4000/process \
+  -H "content-type: application/json" \
+  -d '{"run_id":"run-1","seq":0,"sku":"sku-001"}'
+```
+
+O worker usa `PLATFORM_CID` e `PLATFORM_TOKEN` do `.env` nos headers do enrich. No log, espere `Mensagem enfileirada` seguido de `SKU enriquecido`.
+
+### Validar endpoints do webhook
 
 ```bash
 curl -X POST http://localhost:4000/check \
@@ -63,25 +160,20 @@ curl -X POST http://localhost:4000/process \
   -d '{"run_id":"run-1","seq":0,"sku":"sku-001"}'
 ```
 
-Build e execução em produção local:
+### Build e execução local compilada
 
 ```bash
 npm run build
 npm start
 ```
 
-Para expor publicamente (necessário para receber webhooks):
+### Variáveis de ambiente
 
-```bash
-ngrok http 4000
-```
-
-Variáveis de ambiente opcionais:
-
-
-| Variável | Padrão    | Descrição              |
-| -------- | --------- | ---------------------- |
-| `PORT`   | `4000`    | Porta do servidor HTTP |
-| `HOST`   | `0.0.0.0` | Host de bind           |
-
+| Variável             | Padrão                                      | Descrição                           |
+| -------------------- | ------------------------------------------- | ----------------------------------- |
+| `PORT`               | `4000`                                      | Porta do servidor HTTP              |
+| `HOST`               | `0.0.0.0`                                   | Host de bind                        |
+| `PLATFORM_BASE_URL`  | URL da plataforma                           | Base URL da API externa             |
+| `PLATFORM_CID`       | vazio                                       | Identificador retornado no registro |
+| `PLATFORM_TOKEN`     | vazio                                       | Token retornado no registro         |
 

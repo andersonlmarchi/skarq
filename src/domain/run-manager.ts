@@ -1,4 +1,4 @@
-import type { ProcessMessage } from "./types.js";
+import type { ProcessedItem, ProcessMessage } from "./types.js";
 
 export interface StoredMessage {
   seq: number;
@@ -9,6 +9,7 @@ export interface StoredMessage {
 export interface RunState {
   runId: string;
   received: Map<number, StoredMessage>;
+  processed: Map<number, ProcessedItem>;
   duplicateCount: number;
 }
 
@@ -37,6 +38,19 @@ export class RunManager {
     return { duplicate: false, run };
   }
 
+  isProcessed(runId: string, seq: number): boolean {
+    return this.runs.get(runId)?.processed.has(seq) ?? false;
+  }
+
+  markProcessed(runId: string, item: ProcessedItem): void {
+    const run = this.runs.get(runId);
+    if (!run || run.processed.has(item.seq)) {
+      return;
+    }
+
+    run.processed.set(item.seq, item);
+  }
+
   getRun(runId: string): RunState | undefined {
     return this.runs.get(runId);
   }
@@ -50,6 +64,7 @@ export class RunManager {
     const run: RunState = {
       runId,
       received: new Map(),
+      processed: new Map(),
       duplicateCount: 0,
     };
 

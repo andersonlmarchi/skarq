@@ -15,3 +15,16 @@ export interface ProcessMessage {
 export interface ProcessResponse {
   ok: true;
 }
+
+export interface EnrichResult {
+  sku: string;
+  price: number;
+  stock: number;
+}
+
+export interface ProcessedItem {
+  seq: number;
+  sku: string;
+  price: number;
+  stock: number;
+}
