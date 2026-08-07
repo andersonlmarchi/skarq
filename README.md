@@ -1,5 +1,11 @@
 # skarq
 
+<p align="center">
+  <a href="./README.md"><strong>README</strong></a>
+  ·
+  <a href="./execucao.md"><strong>Melhor execução</strong></a>
+</p>
+
 Serviço de integração que recebe lotes de SKUs via webhook, enriquece os dados consultando uma API externa e devolve o resultado consolidado para a plataforma.
 
 ## Decisões técnicas
@@ -48,22 +54,6 @@ Endpoints locais em `src/routes/platform.ts` encapsulam `POST /register` e `POST
 
 Contratos de request validados via schema nativo do Fastify antes de entrar no handler, rejeitando payloads inválidos com 400 sem executar lógica de negócio.
 
-## Decisões arquiteturais
-
-Monolito Node.js com Fastify e TypeScript, organizado em camadas: rotas HTTP (`/check`, `/process`), domínio (`RunManager`), worker assíncrono e clientes da plataforma (`enrich`, `callback`, `register`, `burst`). A decisão central foi desacoplar recebimento do processamento: `/process` só valida, deduplica por `run_id + seq`, enfileira e responde rápido (ACK dentro do SLA); enrich e callback rodam fora do ciclo HTTP. O enrich usa semáforo de 3 requisições simultâneas (limite da API) com retry em 429 e 500. O callback dispara quando `received`, `processed` e `expected_total` coincidem, com resultado ordenado por `seq`. Register e burst ficam encapsulados em endpoints locais; credenciais vivem em `PlatformCredentials` (`.env` ou retorno do registro).
-
-## Trade-offs aceitos
-
-Estado e fila in-memory priorizam simplicidade e entrega rápida, mas não sobrevivem a crash do processo e impedem escala horizontal sem refactor. Um único worker consome a fila sequencialmente; o gargalo real do enrich é o semáforo(3), aceitável para 20 SKUs, insuficiente para volumes muito maiores sem fila persistente e múltiplos workers. Callback só é enviado com lote 100% processado, garantindo consistência, porém uma falha permanente em um SKU trava o fechamento do lote. Credenciais em memória após register evitam reiniciar o servidor, mas se perdem no restart. Endpoints locais de orquestração facilitam testes; em produção virariam CLI ou serviço interno sem exposição HTTP.
-
-## Escala (20.000 SKUs)
-
-A separação HTTP → fila → worker → plataforma se mantém; mudam persistência e escala. Fila persistente (Redis/BullMQ ou SQS) e estado em banco (`run_id + seq` como chave) para deduplicação e progresso duráveis. Workers em processo(s) separado(s) do HTTP, com réplicas horizontais; semáforo global de 3 no enrich continua, então o tempo total cresce linearmente (~horas para 20k). Política explícita para falhas parciais (retry, dead-letter, callback parcial ou relatório de itens com erro). Avaliar fragmentar payload do callback se o JSON de 20k itens ficar grande. Logs estruturados, métricas (ACK latency, queue depth, enrich failures) e deploy com URL fixa no lugar de ngrok.
-
-## Melhor execução
-
-Detalhes objetivos da execução de referência: [execucao.md](./execucao.md).
-
 ## Como rodar
 
 Requisito: Node.js 20 ou superior.
@@ -73,6 +63,12 @@ Requisito: Node.js 20 ou superior.
 ```bash
 npm install
 npm run dev
+```
+
+### Testes
+
+```bash
+npm test
 ```
 
 O servidor sobe em `http://localhost:4000`. Valide:

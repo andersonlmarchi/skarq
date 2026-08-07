@@ -1,5 +1,11 @@
 # Melhor execução
 
+<p align="center">
+  <a href="./README.md"><strong>README</strong></a>
+  ·
+  <a href="./execucao.md"><strong>Melhor execução</strong></a>
+</p>
+
 Registro da execução completa com callback enviado.
 
 ## Dados do lote
