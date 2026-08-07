@@ -110,6 +110,22 @@ export class RunManager {
     return this.runs.get(runId);
   }
 
+  getRunStatus(runId: string) {
+    const run = this.runs.get(runId);
+    if (!run) {
+      return null;
+    }
+
+    return {
+      run_id: runId,
+      expected_total: run.expectedTotal,
+      received: run.received.size,
+      processed: run.processed.size,
+      duplicate_count: run.duplicateCount,
+      callback_sent: run.callbackSent,
+    };
+  }
+
   private getOrCreateRun(runId: string): RunState {
     const existing = this.runs.get(runId);
     if (existing) {

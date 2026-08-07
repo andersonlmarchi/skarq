@@ -38,11 +38,31 @@ Recebimento HTTP e processamento assíncrono ficam separados. Mensagens novas en
 
 ### Callback automático
 
-Quando todas as mensagens de um `run_id` foram recebidas e enriquecidas, `CallbackOrchestrator` consolida os resultados ordenados por `seq` e envia `POST /callback` na plataforma. O lote fica completo quando `received` e `processed` atingem o total esperado do lote. O endpoint local `POST /runs/:run_id/expect-total` registra esse total para testes; na orquestração com burst, o valor virá da resposta do lote.
+Quando todas as mensagens de um `run_id` foram recebidas e enriquecidas, `CallbackOrchestrator` consolida os resultados ordenados por `seq` e envia `POST /callback` na plataforma. O lote fica completo quando `received` e `processed` atingem o total esperado do lote.
+
+### Orquestração com a plataforma
+
+Endpoints locais em `src/routes/platform.ts` encapsulam `POST /register` e `POST /burst` da plataforma. Credenciais retornadas no registro ficam em memoria (`PlatformCredentials`) e passam a valer para enrich e callback sem reiniciar o servidor. O burst registra automaticamente o total esperado do lote no `RunManager`.
 
 ### Validação por JSON Schema
 
 Contratos de request validados via schema nativo do Fastify antes de entrar no handler, rejeitando payloads inválidos com 400 sem executar lógica de negócio.
+
+## Decisões arquiteturais
+
+Monolito Node.js com Fastify e TypeScript, organizado em camadas: rotas HTTP (`/check`, `/process`), domínio (`RunManager`), worker assíncrono e clientes da plataforma (`enrich`, `callback`, `register`, `burst`). A decisão central foi desacoplar recebimento do processamento: `/process` só valida, deduplica por `run_id + seq`, enfileira e responde rápido (ACK dentro do SLA); enrich e callback rodam fora do ciclo HTTP. O enrich usa semáforo de 3 requisições simultâneas (limite da API) com retry em 429 e 500. O callback dispara quando `received`, `processed` e `expected_total` coincidem, com resultado ordenado por `seq`. Register e burst ficam encapsulados em endpoints locais; credenciais vivem em `PlatformCredentials` (`.env` ou retorno do registro).
+
+## Trade-offs aceitos
+
+Estado e fila in-memory priorizam simplicidade e entrega rápida, mas não sobrevivem a crash do processo e impedem escala horizontal sem refactor. Um único worker consome a fila sequencialmente; o gargalo real do enrich é o semáforo(3), aceitável para 20 SKUs, insuficiente para volumes muito maiores sem fila persistente e múltiplos workers. Callback só é enviado com lote 100% processado, garantindo consistência, porém uma falha permanente em um SKU trava o fechamento do lote. Credenciais em memória após register evitam reiniciar o servidor, mas se perdem no restart. Endpoints locais de orquestração facilitam testes; em produção virariam CLI ou serviço interno sem exposição HTTP.
+
+## Escala (20.000 SKUs)
+
+A separação HTTP → fila → worker → plataforma se mantém; mudam persistência e escala. Fila persistente (Redis/BullMQ ou SQS) e estado em banco (`run_id + seq` como chave) para deduplicação e progresso duráveis. Workers em processo(s) separado(s) do HTTP, com réplicas horizontais; semáforo global de 3 no enrich continua, então o tempo total cresce linearmente (~horas para 20k). Política explícita para falhas parciais (retry, dead-letter, callback parcial ou relatório de itens com erro). Avaliar fragmentar payload do callback se o JSON de 20k itens ficar grande. Logs estruturados, métricas (ACK latency, queue depth, enrich failures) e deploy com URL fixa no lugar de ngrok.
+
+## Melhor execução
+
+Detalhes objetivos da execução de referência: [execucao.md](./execucao.md).
 
 ## Como rodar
 
@@ -100,73 +120,60 @@ ngrok http 4000
 
 O ngrok exibirá uma URL HTTPS pública, por exemplo `https://xxxx.ngrok-free.dev`. Use essa URL **sem barra no final** como base do webhook.
 
-### 5. Registrar webhook e obter `cid` e `token`
-
-Com o servidor e o ngrok ativos, registre o webhook na plataforma:
-
-```bash
-curl -X POST https://pedmais-bot-interview-1014944555984.us-central1.run.app/register \
-  -H "content-type: application/json" \
-  -d '{
-    "name": "Seu Nome",
-    "webhook": "https://xxxx.ngrok-free.dev"
-  }'
-```
-
-Durante o registro, a plataforma chama `POST /check` no seu serviço. A resposta deve devolver o mesmo `token` recebido.
-
-Resposta esperada:
-
-```json
-{
-  "cid": "clx...",
-  "token": "a3f9..."
-}
-```
-
-Guarde `cid` e `token` para as chamadas à plataforma (enrich, burst e callback).
-
-### 6. Configurar variáveis de ambiente
+### 5. Configurar variáveis de ambiente
 
 ```bash
 cp .env.example .env
 ```
 
-Preencha `PLATFORM_CID` e `PLATFORM_TOKEN` no `.env` com os valores do registro e reinicie o servidor:
+Preencha `WEBHOOK_URL` com a URL HTTPS do ngrok (sem barra no final). Reinicie o servidor:
 
 ```bash
 npm run dev
 ```
 
-O `.env` na raiz do projeto e carregado automaticamente na subida.
+O `.env` na raiz do projeto é carregado automaticamente na subida.
 
-### Testar enrich via localhost
+### 6. Fluxo completo via localhost
 
-Com o `.env` preenchido e o servidor rodando:
+Com servidor e ngrok ativos:
 
-```bash
-curl -X POST http://127.0.0.1:4000/process \
-  -H "content-type: application/json" \
-  -d '{"run_id":"run-1","seq":0,"sku":"sku-001"}'
-```
-
-O worker usa `PLATFORM_CID` e `PLATFORM_TOKEN` do `.env` nos headers do enrich. No log, espere `Mensagem enfileirada` seguido de `SKU enriquecido`.
-
-### Testar callback via localhost
-
-Defina o total esperado do lote e envie as mensagens:
+**Registrar webhook na plataforma:**
 
 ```bash
-curl -X POST http://127.0.0.1:4000/runs/run-1/expect-total \
+curl -X POST http://127.0.0.1:4000/platform/register \
   -H "content-type: application/json" \
-  -d '{"total":1}'
-
-curl -X POST http://127.0.0.1:4000/process \
-  -H "content-type: application/json" \
-  -d '{"run_id":"run-1","seq":0,"sku":"sku-001"}'
+  -d '{"name":"Anderson"}'
 ```
 
-Quando todas as mensagens do lote forem enriquecidas, o log deve exibir `Callback enviado`.
+O sistema usa `WEBHOOK_URL` do `.env` e guarda `cid` e `token` em memoria.
+
+**Solicitar lote:**
+
+```bash
+curl -X POST http://127.0.0.1:4000/platform/burst
+```
+
+A plataforma passa a enviar as mensagens para `/process`. O sistema registra o total esperado e processa automaticamente (enrich + callback).
+
+**Acompanhar o lote** (substitua pelo `run_id` retornado no burst):
+
+```bash
+curl http://127.0.0.1:4000/runs/SEU_RUN_ID/status
+```
+
+Resposta exemplo:
+
+```json
+{
+  "run_id": "...",
+  "expected_total": 20,
+  "received": 20,
+  "processed": 20,
+  "duplicate_count": 0,
+  "callback_sent": true
+}
+```
 
 ### Validar endpoints do webhook
 
@@ -189,11 +196,12 @@ npm start
 
 ### Variáveis de ambiente
 
-| Variável             | Padrão                                      | Descrição                           |
-| -------------------- | ------------------------------------------- | ----------------------------------- |
-| `PORT`               | `4000`                                      | Porta do servidor HTTP              |
-| `HOST`               | `0.0.0.0`                                   | Host de bind                        |
-| `PLATFORM_BASE_URL`  | URL da plataforma                           | Base URL da API externa             |
-| `PLATFORM_CID`       | vazio                                       | Identificador retornado no registro |
-| `PLATFORM_TOKEN`     | vazio                                       | Token retornado no registro         |
+| Variável             | Padrão                                      | Descrição                                      |
+| -------------------- | ------------------------------------------- | ---------------------------------------------- |
+| `PORT`               | `4000`                                      | Porta do servidor HTTP                         |
+| `HOST`               | `0.0.0.0`                                   | Host de bind                                   |
+| `WEBHOOK_URL`        | vazio                                       | URL publica do ngrok para registro do webhook  |
+| `PLATFORM_BASE_URL`  | URL da plataforma                           | Base URL da API externa                        |
+| `PLATFORM_CID`       | vazio                                       | Opcional; sobrescrito apos POST /platform/register |
+| `PLATFORM_TOKEN`     | vazio                                       | Opcional; sobrescrito apos POST /platform/register |
 

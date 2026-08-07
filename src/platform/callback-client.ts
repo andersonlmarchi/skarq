@@ -1,5 +1,6 @@
 import type { FastifyBaseLogger } from "fastify";
 import type { CallbackPayload } from "../domain/types.js";
+import type { PlatformCredentials } from "./credentials.js";
 
 export class CallbackError extends Error {
   constructor(
@@ -13,17 +14,18 @@ export class CallbackError extends Error {
 
 export class CallbackClient {
   constructor(
-    private readonly baseUrl: string,
-    private readonly token: string,
+    private readonly credentials: PlatformCredentials,
     private readonly log: FastifyBaseLogger,
   ) {}
 
   async send(payload: CallbackPayload): Promise<void> {
-    const response = await fetch(`${this.baseUrl}/callback`, {
+    const { token } = this.credentials.getCredentials();
+
+    const response = await fetch(`${this.credentials.baseUrl}/callback`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        "x-token": this.token,
+        "x-token": token,
       },
       body: JSON.stringify(payload),
     });

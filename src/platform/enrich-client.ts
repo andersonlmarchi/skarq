@@ -1,5 +1,6 @@
 import type { FastifyBaseLogger } from "fastify";
 import type { EnrichResult } from "../domain/types.js";
+import type { PlatformCredentials } from "./credentials.js";
 import { Semaphore, sleep } from "../util/semaphore.js";
 
 export class EnrichError extends Error {
@@ -18,9 +19,7 @@ export class EnrichClient {
   private readonly maxRetries = 5;
 
   constructor(
-    private readonly baseUrl: string,
-    private readonly cid: string,
-    private readonly token: string,
+    private readonly credentials: PlatformCredentials,
     private readonly log: FastifyBaseLogger,
   ) {}
 
@@ -29,12 +28,13 @@ export class EnrichClient {
   }
 
   private async enrichWithRetry(sku: string, attempt = 0): Promise<EnrichResult> {
-    const url = `${this.baseUrl}/enrich/${encodeURIComponent(sku)}`;
+    const { cid, token } = this.credentials.getCredentials();
+    const url = `${this.credentials.baseUrl}/enrich/${encodeURIComponent(sku)}`;
 
     const response = await fetch(url, {
       headers: {
-        "x-cid": this.cid,
-        "x-token": this.token,
+        "x-cid": cid,
+        "x-token": token,
       },
     });
 

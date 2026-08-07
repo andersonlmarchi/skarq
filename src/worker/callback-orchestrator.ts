@@ -1,17 +1,19 @@
 import type { FastifyBaseLogger } from "fastify";
 import type { RunManager } from "../domain/run-manager.js";
 import type { CallbackClient } from "../platform/callback-client.js";
+import type { PlatformCredentials } from "../platform/credentials.js";
 
 export class CallbackOrchestrator {
   constructor(
     private readonly runManager: RunManager,
     private readonly callbackClient: CallbackClient,
-    private readonly cid: string,
+    private readonly credentials: PlatformCredentials,
     private readonly log: FastifyBaseLogger,
   ) {}
 
   async trySend(runId: string): Promise<void> {
-    const payload = this.runManager.tryBuildCallbackPayload(runId, this.cid);
+    const { cid } = this.credentials.getCredentials();
+    const payload = this.runManager.tryBuildCallbackPayload(runId, cid);
     if (!payload) {
       return;
     }

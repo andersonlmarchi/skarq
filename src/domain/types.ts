@@ -34,3 +34,12 @@ export interface CallbackPayload {
   run_id: string;
   result: ProcessedItem[];
 }
+
+export interface RunStatus {
+  run_id: string;
+  expected_total: number | null;
+  received: number;
+  processed: number;
+  duplicate_count: number;
+  callback_sent: boolean;
+}

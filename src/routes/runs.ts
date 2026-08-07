@@ -10,6 +10,19 @@ const expectTotalBodySchema = {
 } as const;
 
 export const runsRoutes: FastifyPluginAsync = async (fastify) => {
+  fastify.get<{ Params: { run_id: string } }>(
+    "/runs/:run_id/status",
+    async (request, reply) => {
+      const status = request.server.runManager.getRunStatus(request.params.run_id);
+
+      if (!status) {
+        return reply.status(404).send({ error: "run_not_found" });
+      }
+
+      return status;
+    },
+  );
+
   fastify.post<{ Params: { run_id: string }; Body: { total: number } }>(
     "/runs/:run_id/expect-total",
     {
